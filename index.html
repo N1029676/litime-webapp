@@ -658,13 +658,34 @@
                 }
                 hadController = true;
             });
-            navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(() => navigator.serviceWorker.ready).then(() => {
+            // "Ready" must mean the page and its files are really in the cache, not just that a worker is active.
+            const OFFLINE_FILES = ['./', './index.html', './version.js', './vendor/bootstrap.min.css', './manifest.webmanifest'];
+            async function missingOfflineFiles() {
+                const missing = [];
+                for(const url of OFFLINE_FILES) {
+                    if(!(await caches.match(url, { ignoreSearch: true }))) {
+                        missing.push(url);
+                    }
+                }
+                return missing;
+            }
+            navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(async (reg) => {
+                await navigator.serviceWorker.ready;
+                const missing = await missingOfflineFiles();
+                debugLog('Offline check: online=' + navigator.onLine
+                    + ', standalone=' + matchMedia('(display-mode: standalone)').matches
+                    + ', controlled=' + !!navigator.serviceWorker.controller
+                    + ', scope=' + new URL(reg.scope).pathname
+                    + ', page=' + location.pathname
+                    + ', caches=' + (await caches.keys()).join('|')
+                    + ', missing=' + (missing.join(',') || 'none'));
                 if(!offlineStatus.startsWith('new version')) {
-                    offlineStatus = 'ready for offline use';
+                    offlineStatus = missing.length ? 'offline cache incomplete, reload while online' : 'ready for offline use';
                     renderVersion();
                 }
             }).catch((err) => {
                 console.error(err);
+                debugLog('Offline check failed: ' + err);
                 offlineStatus = 'offline cache failed';
                 renderVersion();
             });
